@@ -1,6 +1,15 @@
-import os,tempfile,unittest
-os.environ['NOTES_DB']=tempfile.mktemp(suffix='.sqlite3')
-from app import app,db
+import atexit
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+TEST_DIRECTORY = tempfile.TemporaryDirectory()
+atexit.register(TEST_DIRECTORY.cleanup)
+with patch.dict(os.environ, {"NOTES_DB": str(Path(TEST_DIRECTORY.name) / "test.sqlite3")}):
+    from app import app, db
+
 class SecurityTests(unittest.TestCase):
  def setUp(self):
   self.a=app.test_client(); self.b=app.test_client()

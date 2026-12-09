@@ -1,4 +1,5 @@
 import os, sqlite3, secrets, time, logging
+from contextlib import closing, contextmanager
 from functools import wraps
 from flask import Flask, request, session, redirect, render_template_string, abort
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -6,8 +7,12 @@ app = Flask(__name__)
 app.config.update(SECRET_KEY=os.environ.get('SECRET_KEY') or secrets.token_hex(32), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=os.environ.get('HTTPS')=='1', MAX_CONTENT_LENGTH=16384)
 DB=os.environ.get('NOTES_DB','notes.sqlite3')
 logging.basicConfig(level=logging.INFO)
+@contextmanager
 def db():
-    c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; return c
+    with closing(sqlite3.connect(DB)) as connection:
+        connection.row_factory = sqlite3.Row
+        with connection:
+            yield connection
 with db() as c:
     c.executescript('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT UNIQUE, password TEXT); CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, owner INTEGER, title TEXT, body TEXT); CREATE TABLE IF NOT EXISTS attempts(name TEXT, at REAL);')
 PAGE='''<!doctype html><html><head><title>Student Notes</title><style>body{font:17px system-ui;background:#eef3f7;color:#172b40;max-width:800px;margin:50px auto;padding:20px}main{background:white;padding:32px;border-radius:16px}input,textarea{display:block;width:95%;padding:12px;margin:12px 0;border:1px solid #aab9c6;border-radius:6px}button{background:#175c74;color:white;padding:10px 18px;border:0;border-radius:6px}article{border-bottom:1px solid #ddd;padding:15px 0}a{color:#175c74}</style></head><body><main><h1>Student Notes</h1><p>Your private study space</p>{% if error %}<p role="alert">{{error}}</p>{% endif %}{% if not user %}<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Username<input name="name" required maxlength="40"></label><label>Password<input name="password" type="password" required></label><button name="action" value="login">Log in</button> <button name="action" value="register">Register</button><p>Registration passwords must have at least 12 characters.</p></form>{% else %}<p>Signed in as {{user}}</p><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form><h2>Create a note</h2><form method="post" action="/notes"><input type="hidden" name="csrf" value="{{csrf}}"><input name="title" placeholder="Title" required maxlength="120"><textarea name="body" placeholder="Note" required maxlength="5000"></textarea><button>Save note</button></form>{% for n in notes %}<article><form method="post" action="/notes/{{n.id}}"><input type="hidden" name="csrf" value="{{csrf}}"><label>Title<input name="title" value="{{n.title}}" required maxlength="120"></label><label>Note<textarea name="body" required maxlength="5000">{{n.body}}</textarea></label><button name="action" value="edit">Save changes</button> <button name="action" value="delete">Delete</button></form></article>{% endfor %}{% endif %}</main></body></html>'''
